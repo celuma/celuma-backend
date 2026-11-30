@@ -63,6 +63,7 @@ from app.models.events import OrderEvent
 from app.models.laboratory import Order, Sample, SampleImage
 from app.models.report import ReportVersion
 from app.services import order_management
+from app.services.report_layout import report_declares_base_field
 from app.models.storage import StorageObject
 from app.models.user import AppUser
 from app.services.s3 import S3Service
@@ -184,7 +185,10 @@ def stale_sample_codes(session: Session, order: Optional[Order], body: Optional[
         return None
     snapshot = body.get("rendering_snapshot")
     template = snapshot.get("template") if isinstance(snapshot, dict) else None
-    if SAMPLE_CODES_BASE_KEY not in declared_base_fields(template):
+    # Céluma 1.5 (#97): a report may add the field itself (`report_layout`).
+    if SAMPLE_CODES_BASE_KEY not in declared_base_fields(template) and not report_declares_base_field(
+        body, SAMPLE_CODES_BASE_KEY
+    ):
         return None
     base = body.get("base")
     entry = base.get(SAMPLE_CODES_BASE_KEY) if isinstance(base, dict) else None

@@ -79,6 +79,11 @@ from app.services.notification_integrations import (
 )
 from app.services.report_template_autoversion import snapshot_and_activate_template_version
 from app.services.report_template_hash import hash_clinical_template_block
+from app.services.report_layout import (
+    ReportLayoutError,
+    validate_report_layout,
+    validate_template_band_styles,
+)
 from app.services.report_section_titles import (
     rename_description_labels,
     rename_report_description_labels,
@@ -862,6 +867,14 @@ def create_report(
         },
     )
 
+    # Céluma 1.5 (#97): report-level structure/formatting overrides are checked
+    # against the snapshot this report is about to freeze, before any durable
+    # effect (the Report row is committed before the body is uploaded).
+    try:
+        validate_report_layout(report_data.report, validated_snapshot.template)
+    except ReportLayoutError as exc:
+        raise HTTPException(422, exc.message) from None
+
     report = Report(
         tenant_id=report_data.tenant_id,
         branch_id=report_data.branch_id,
@@ -1396,6 +1409,15 @@ def create_report_new_version(
     # have been migrated or edited since this report was authored.
     metadata_order = session.get(Order, report.order_id)
     carried_snapshot = (carried_report_body or {}).get("rendering_snapshot")
+    # Céluma 1.5 (#97): report-level overrides are validated against this
+    # report's OWN frozen template (never the live one), before any write.
+    try:
+        validate_report_layout(
+            carried_report_body,
+            carried_snapshot.get("template") if isinstance(carried_snapshot, dict) else report.template,
+        )
+    except ReportLayoutError as exc:
+        raise HTTPException(422, exc.message) from None
     carried_report_body = apply_authoritative_report_metadata(
         session,
         carried_report_body,
@@ -1623,6 +1645,10 @@ def create_template(
 ):
     """Create a new report template (requires reports:manage_templates)."""
     _require(user.id, "reports:manage_templates", session)
+    try:
+        validate_template_band_styles(template_data.template_json)
+    except ReportLayoutError as exc:
+        raise HTTPException(422, exc.message) from None
     template = ReportTemplate(
         tenant_id=ctx.tenant_id,
         name=template_data.name,
@@ -1683,6 +1709,10 @@ def update_template(
     if template_data.description is not None:
         template.description = template_data.description
     if template_data.template_json is not None:
+        try:
+            validate_template_band_styles(template_data.template_json)
+        except ReportLayoutError as exc:
+            raise HTTPException(422, exc.message) from None
         template.template_json = rename_description_labels(template_data.template_json)
         flag_modified(template, "template_json")
     if template_data.is_active is not None:
@@ -1972,6 +2002,10 @@ def create_template_version(
     """
     _require(user.id, "reports:manage_templates", session)
     template = _get_owned_template(template_id, ctx, session)
+    try:
+        validate_template_band_styles(payload.configuration.template)
+    except ReportLayoutError as exc:
+        raise HTTPException(422, exc.message) from None
 
     logo_storage_id = payload.configuration.presentation.header.logo_storage_id
     if logo_storage_id is not None:
