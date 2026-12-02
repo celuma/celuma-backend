@@ -156,3 +156,72 @@ class TestTemplateBandStyles:
     def test_invalid_values(self):
         with pytest.raises(ReportLayoutError):
             validate_template_band_styles({"base": {"patient": {"band_style": {"size_pt": 7}}}})
+
+
+class TestFirstPageStyleAndMatch:
+    """#97 refinement: page-1 font size of any visible base field, and the opt-in
+    `match_first_page` of a repeated field's band style."""
+
+    def test_report_first_page_style_on_visible_and_added_fields(self):
+        validate_report_layout(
+            _body(
+                {
+                    "version": 1,
+                    "added_base": [CUSTOM_BASE, "expediente"],
+                    "first_page_style": {
+                        "patient": {"size_pt": 12},
+                        "diagnostico_corto": {"size_pt": 9},
+                        CUSTOM_BASE: {"size_pt": 14},
+                        "expediente": {},
+                    },
+                },
+                base={CUSTOM_BASE: {"is_visible": True, "label": "Lote", "value": "", "type": "text", "is_custom": True}},
+            ),
+            FROZEN,
+        )
+
+    @pytest.mark.parametrize("key", ["expediente", "nope", CUSTOM_BASE])
+    def test_report_first_page_style_only_for_rendered_fields(self, key):
+        with pytest.raises(ReportLayoutError):
+            validate_report_layout(_body({"version": 1, "first_page_style": {key: {"size_pt": 10}}}), FROZEN)
+
+    @pytest.mark.parametrize(
+        "style",
+        ["big", {"size_pt": 13}, {"size_pt": True}, {"size_pt": 10.0}, {"bold": True}, {"match_first_page": True}],
+    )
+    def test_report_first_page_style_values(self, style):
+        with pytest.raises(ReportLayoutError):
+            validate_report_layout(_body({"version": 1, "first_page_style": {"patient": style}}), FROZEN)
+
+    def test_first_page_style_map_shape(self):
+        with pytest.raises(ReportLayoutError):
+            validate_report_layout(_body({"version": 1, "first_page_style": ["patient"]}), FROZEN)
+
+    def test_match_first_page_is_a_boolean_band_property(self):
+        validate_report_layout(_body({"version": 1, "band_style": {"patient": {"match_first_page": True}}}), FROZEN)
+        validate_report_layout(
+            _body({"version": 1, "band_style": {"patient": {"match_first_page": False, "size_pt": 9}}}), FROZEN
+        )
+        with pytest.raises(ReportLayoutError):
+            validate_report_layout(_body({"version": 1, "band_style": {"patient": {"match_first_page": "yes"}}}), FROZEN)
+
+    def test_template_first_page_style_on_any_base_field(self):
+        validate_template_band_styles(
+            {
+                "base": {
+                    "patient": {"first_page_style": {"size_pt": 12}, "band_style": {"match_first_page": True}},
+                    "lote": {"is_custom": True, "type": "text", "first_page_style": {"size_pt": 9}},
+                }
+            }
+        )
+
+    @pytest.mark.parametrize("style", [{"size_pt": 7}, {"italic": True}, "12"])
+    def test_template_first_page_style_values(self, style):
+        with pytest.raises(ReportLayoutError):
+            validate_template_band_styles({"base": {"patient": {"first_page_style": style}}})
+
+    def test_template_match_first_page_stays_predefined_only(self):
+        with pytest.raises(ReportLayoutError):
+            validate_template_band_styles(
+                {"base": {"lote": {"is_custom": True, "type": "text", "band_style": {"match_first_page": True}}}}
+            )

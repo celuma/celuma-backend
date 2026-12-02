@@ -270,6 +270,83 @@ class TestCreationAndSaves:
         assert created.status_code == 422, created.text
 
 
+class TestFirstPageSizeAndMatch:
+    """#97 refinement (2026-12-01): page-1 size of any visible field and the opt-in
+    `match_first_page` band mode travel in the same body block and template keys."""
+
+    def test_report_overrides_are_stored_reopened_and_cleared(self, client, session):
+        tenant, branch, user = _setup(session)
+        order = create_order(session, tenant, branch, order_code="ORD-L97-FP1")
+        template = _template(session, tenant)
+        body = _customized_body()
+        body["report_layout"]["first_page_style"] = {"patient": {"size_pt": 14}, CUSTOM_BASE: {"size_pt": 9}}
+        body["report_layout"]["band_style"]["patient"] = {"match_first_page": True}
+        created = _create(client, tenant, branch, order, user, template, body)
+        assert created.status_code == 200, created.text
+        report_id = created.json()["id"]
+        stored = _stored_body(client, user, report_id)
+        assert stored["report_layout"]["first_page_style"] == {"patient": {"size_pt": 14}, CUSTOM_BASE: {"size_pt": 9}}
+        assert stored["report_layout"]["band_style"]["patient"] == {"match_first_page": True}
+        assert "first_page_style" not in stored["rendering_snapshot"]["template"]["base"]["patient"]
+
+        cleared = _new_version(client, tenant, branch, order, user, report_id, _plain_body())
+        assert cleared.status_code == 200, cleared.text
+        assert "report_layout" not in _stored_body(client, user, report_id)
+
+    def test_invalid_first_page_overrides_are_refused(self, client, session):
+        tenant, branch, user = _setup(session)
+        order = create_order(session, tenant, branch, order_code="ORD-L97-FP2")
+        template = _template(session, tenant)
+        for bad_layout in (
+            {"version": 1, "first_page_style": {"patient": {"size_pt": 30}}},
+            {"version": 1, "first_page_style": {"expediente": {"size_pt": 12}}},  # hidden, not added
+            {"version": 1, "first_page_style": {"patient": {"bold": True}}},
+            {"version": 1, "band_style": {"patient": {"match_first_page": "si"}}},
+        ):
+            body = _plain_body()
+            body["report_layout"] = bad_layout
+            refused = _create(client, tenant, branch, order, user, template, body)
+            assert refused.status_code == 422, (bad_layout, refused.text)
+        session.expire_all()
+        assert session.exec(select(Report).where(Report.order_id == order.id)).first() is None
+
+    def test_template_defaults_are_frozen_for_new_reports_only(self, client, session):
+        tenant, branch, user = _setup(session)
+        template = _template(session, tenant)
+        draft = _create(client, tenant, branch, create_order(session, tenant, branch, order_code="ORD-L97-FP3"),
+                        user, template, _plain_body())
+        assert draft.status_code == 200, draft.text
+        edited = json.loads(json.dumps(TEMPLATE_JSON))
+        edited["base"]["patient"]["first_page_style"] = {"size_pt": 12}
+        edited["base"]["patient"]["band_style"] = {"match_first_page": True}
+        edited["base"]["order_code"]["first_page_style"] = {"size_pt": 11}
+        updated = client.put(
+            f"/api/v1/reports/templates/{template.id}", json={"template_json": edited}, headers=auth_headers(user),
+        )
+        assert updated.status_code == 200, updated.text
+        old = _stored_body(client, user, draft.json()["id"])["rendering_snapshot"]["template"]["base"]
+        assert "first_page_style" not in old["patient"] and old["patient"]["band_style"] == {"size_pt": 9}
+        session.expire_all()
+        fresh = session.get(ReportTemplate, template.id)
+        new_report = _create(client, tenant, branch, create_order(session, tenant, branch, order_code="ORD-L97-FP4"),
+                             user, fresh, _plain_body())
+        assert new_report.status_code == 200, new_report.text
+        frozen = _stored_body(client, user, new_report.json()["id"])["rendering_snapshot"]["template"]["base"]
+        assert frozen["patient"]["first_page_style"] == {"size_pt": 12}
+        assert frozen["patient"]["band_style"] == {"match_first_page": True}
+        assert frozen["order_code"]["first_page_style"] == {"size_pt": 11}
+
+    def test_invalid_template_first_page_styles_are_refused(self, client, session):
+        tenant, branch, user = _setup(session)
+        template = _template(session, tenant)
+        bad = json.loads(json.dumps(TEMPLATE_JSON))
+        bad["base"]["order_code"]["first_page_style"] = {"size_pt": 7}
+        resp = client.put(f"/api/v1/reports/templates/{template.id}", json={"template_json": bad}, headers=auth_headers(user))
+        assert resp.status_code == 422, resp.text
+        session.expire_all()
+        assert session.get(ReportTemplate, template.id).template_json == TEMPLATE_JSON
+
+
 def _order_of(session, report_id):
     session.expire_all()
     report = session.get(Report, uuid.UUID(report_id))
