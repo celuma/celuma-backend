@@ -347,6 +347,54 @@ class TestFirstPageSizeAndMatch:
         assert session.get(ReportTemplate, template.id).template_json == TEMPLATE_JSON
 
 
+class TestBandLayout:
+    """#97: `band_layout` (continuous/lines) — template default frozen for new reports, report
+    override stored with the body and cleared by saving without it."""
+
+    def test_template_default_is_frozen_and_a_report_overrides_or_resets_it(self, client, session):
+        tenant, branch, user = _setup(session)
+        template = _template(session, tenant)
+        before = _create(client, tenant, branch, create_order(session, tenant, branch, order_code="ORD-L97-BL1"),
+                         user, template, _plain_body())
+        assert before.status_code == 200, before.text
+        edited = json.loads(json.dumps(TEMPLATE_JSON))
+        edited["band_layout"] = "lines"
+        updated = client.put(f"/api/v1/reports/templates/{template.id}", json={"template_json": edited}, headers=auth_headers(user))
+        assert updated.status_code == 200, updated.text
+        assert "band_layout" not in _stored_body(client, user, before.json()["id"])["rendering_snapshot"]["template"]
+
+        session.expire_all()
+        order = create_order(session, tenant, branch, order_code="ORD-L97-BL2")
+        created = _create(client, tenant, branch, order, user, session.get(ReportTemplate, template.id), _plain_body())
+        assert created.status_code == 200, created.text
+        report_id = created.json()["id"]
+        assert _stored_body(client, user, report_id)["rendering_snapshot"]["template"]["band_layout"] == "lines"
+
+        body = _plain_body()
+        body["report_layout"] = {"version": 1, "band_layout": "continuous"}
+        saved = _new_version(client, tenant, branch, order, user, report_id, body)
+        assert saved.status_code == 200, saved.text
+        assert _stored_body(client, user, report_id)["report_layout"] == {"version": 1, "band_layout": "continuous"}
+        reset = _new_version(client, tenant, branch, order, user, report_id, _plain_body())
+        assert reset.status_code == 200, reset.text
+        stored = _stored_body(client, user, report_id)
+        assert "report_layout" not in stored
+        assert stored["rendering_snapshot"]["template"]["band_layout"] == "lines"
+
+    def test_invalid_layouts_are_refused(self, client, session):
+        tenant, branch, user = _setup(session)
+        template = _template(session, tenant)
+        body = _plain_body()
+        body["report_layout"] = {"version": 1, "band_layout": "grid"}
+        refused = _create(client, tenant, branch, create_order(session, tenant, branch, order_code="ORD-L97-BL3"),
+                          user, template, body)
+        assert refused.status_code == 422, refused.text
+        bad = json.loads(json.dumps(TEMPLATE_JSON))
+        bad["band_layout"] = "Por líneas"
+        resp = client.put(f"/api/v1/reports/templates/{template.id}", json={"template_json": bad}, headers=auth_headers(user))
+        assert resp.status_code == 422, resp.text
+
+
 def _order_of(session, report_id):
     session.expire_all()
     report = session.get(Report, uuid.UUID(report_id))

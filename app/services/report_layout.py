@@ -16,7 +16,8 @@ content it describes:
         "repeat": {"patient": true, "order_code": false},
         "band_style": {"patient": {"size_pt": 10, "bold": true},
                        "order_code": {"match_first_page": true}},
-        "first_page_style": {"patient": {"size_pt": 12}}
+        "first_page_style": {"patient": {"size_pt": 12}},
+        "band_layout": "lines"
       }
 
   ``added_*`` name the items this report adds; their definitions (label, type,
@@ -31,9 +32,14 @@ content it describes:
   explicit page-1 font size of any visible base field (absent = the captured
   template default, then the renderer's page-1 default, 10 pt).
 
-Template defaults live in ``template_json.base[key].band_style`` and
-``template_json.base[key].first_page_style`` and are frozen with the rest of
-the clinical structure.
+``band_layout`` is one choice for the whole continuation band: ``"continuous"``
+(pairs flowing and wrapping, the default) or ``"lines"`` (one field per line,
+like page 1); absent = the frozen template's ``template_json.band_layout``,
+then ``"continuous"``.
+
+Template defaults live in ``template_json.base[key].band_style``,
+``template_json.base[key].first_page_style`` and ``template_json.band_layout``
+and are frozen with the rest of the clinical structure.
 
 This module only VALIDATES (no rewriting): the body is opaque JSON everywhere
 else, and the frontend renderer reads the same shape tolerantly. Validation runs
@@ -91,8 +97,9 @@ _BAND_STYLE_BOOLEAN_PROPERTIES = ("bold", "italic", "underline", "match_first_pa
 _BAND_STYLE_PROPERTIES = frozenset({"size_pt", *_BAND_STYLE_BOOLEAN_PROPERTIES})
 #: Page 1 only exposes the font size (its emphasis — bold label, regular value — is fixed).
 _FIRST_PAGE_STYLE_PROPERTIES = frozenset({"size_pt"})
+BAND_LAYOUTS = frozenset({"continuous", "lines"})
 _LAYOUT_PROPERTIES = frozenset(
-    {"version", "added_base", "added_sections", "repeat", "band_style", "first_page_style"}
+    {"version", "added_base", "added_sections", "repeat", "band_style", "first_page_style", "band_layout"}
 )
 
 
@@ -129,6 +136,10 @@ def validate_band_style(style: Any, *, where: str) -> None:
             raise ReportLayoutError(f"El estilo de {where} no es válido.")
 
 
+def _is_band_layout(value: Any) -> bool:
+    return isinstance(value, str) and value in BAND_LAYOUTS
+
+
 def validate_first_page_style(style: Any, *, where: str) -> None:
     """One field's page-1 style: only ``size_pt``, from the same size list."""
     if not isinstance(style, dict):
@@ -146,6 +157,8 @@ def validate_template_band_styles(template_json: Optional[dict]) -> None:
     fields; ``first_page_style`` on any base field (custom included)."""
     if not isinstance(template_json, dict):
         return
+    if "band_layout" in template_json and not _is_band_layout(template_json["band_layout"]):
+        raise ReportLayoutError("La disposición de la banda de páginas siguientes no es válida.")
     base = template_json.get("base")
     if not isinstance(base, dict):
         return
@@ -282,6 +295,9 @@ def validate_report_layout(body: Optional[dict], frozen_template: Optional[dict]
     first_page_style = layout.get("first_page_style", {})
     if not isinstance(first_page_style, dict) or len(first_page_style) > _MAX_FIELD_ENTRIES:
         raise ReportLayoutError("El formato de la primera página del reporte no es válido.")
+    if "band_layout" in layout and not _is_band_layout(layout["band_layout"]):
+        raise ReportLayoutError("La disposición de la banda de páginas siguientes no es válida.")
+
     rendered = _effective_visible_base(frozen_base, added_base)
     for key, style in first_page_style.items():
         if key not in rendered:

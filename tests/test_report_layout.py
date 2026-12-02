@@ -225,3 +225,23 @@ class TestFirstPageStyleAndMatch:
             validate_template_band_styles(
                 {"base": {"lote": {"is_custom": True, "type": "text", "band_style": {"match_first_page": True}}}}
             )
+
+
+class TestBandLayout:
+    """#97: one layout choice for the continuation band (`continuous` default / `lines`)."""
+
+    @pytest.mark.parametrize("value", ["continuous", "lines"])
+    def test_report_and_template_accept_both_layouts(self, value):
+        validate_report_layout(_body({"version": 1, "band_layout": value}), FROZEN)
+        validate_template_band_styles({"base": {}, "band_layout": value})
+
+    @pytest.mark.parametrize("value", ["Por líneas", "grid", None, 1, True, ["lines"]])
+    def test_other_values_are_refused(self, value):
+        with pytest.raises(ReportLayoutError):
+            validate_report_layout(_body({"version": 1, "band_layout": value}), FROZEN)
+        with pytest.raises(ReportLayoutError):
+            validate_template_band_styles({"base": {}, "band_layout": value})
+
+    def test_absent_is_valid(self):
+        validate_template_band_styles({"base": {}})
+        validate_report_layout(_body({"version": 1}), FROZEN)
