@@ -8,7 +8,7 @@ This repository owns the Céluma API, persistence, migrations, authorization, au
 
 - Install development dependencies with `make install-dev` when needed.
 - Run `make lint`.
-- Run `make test-unit` for application changes; use narrower focused tests while iterating, then the required suite before review.
+- Run `make test-unit` for application changes. This runs the explicit, isolated unit profile in `scripts/run_unit_tests.py`. Do not substitute broad pytest discovery, which can collect destructive database fixtures. Review a new module's imports, fixtures and effects before allowlisting it. Database-backed and other deferred suites remain separately gated under CATF.
 - Review the Alembic chain and migration behavior for every schema change.
 
 ## Safety boundaries
