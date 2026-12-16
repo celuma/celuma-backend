@@ -6,6 +6,8 @@ import socket
 import sys
 import tempfile
 from pathlib import Path
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
 
 ROOT = Path(__file__).resolve().parents[1]
 # Opt in after reviewing fixtures and imports. HTTP, real DB/Alembic and
@@ -38,6 +40,26 @@ UNIT_MODULES = (
 )
 
 
+def is_coverage_database(database: str, scratch: Path) -> bool:
+    if database.startswith("file:"):
+        # Coverage probes journals and combines shards using read-only SQLite URIs.
+        # Do not accept other query modes, authorities or noncanonical paths.
+        try:
+            uri_path = Path(url2pathname(urlsplit(database).path))
+            if not uri_path.is_absolute():
+                return False
+            target = uri_path.resolve()
+        except (OSError, RuntimeError, ValueError):
+            return False
+        if database not in (target.as_uri() + "?mode=ro", target.as_uri() + "?mode=ro&immutable=1"):
+            return False
+    else:
+        target = Path(database).resolve()
+    return target.parent == scratch and (
+        target.name == ".coverage" or target.name.startswith(".coverage.")
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--collect-only", action="store_true")
@@ -52,7 +74,8 @@ def main() -> int:
     # Settings resolve .env relative to cwd. Start in an empty directory,
     # and pass only synthetic configuration (do not inherit shell/cloud config).
     with tempfile.TemporaryDirectory(prefix="celuma-unit-") as scratch:
-        directory = str(Path(scratch).resolve())
+        scratch_path = Path(scratch).resolve()
+        directory = str(scratch_path)
         os.chdir(directory)
         os.environ.clear()
         os.environ.update(
@@ -96,10 +119,7 @@ def main() -> int:
                 database = os.fspath(details[0])
                 if database == ":memory:":
                     return
-                target = Path(database).resolve()
-                if target.parent == Path(directory) and (
-                    target.name == ".coverage" or target.name.startswith(".coverage.")
-                ):
+                if is_coverage_database(database, scratch_path):
                     return
                 deny("persistent SQLite connection")
 
