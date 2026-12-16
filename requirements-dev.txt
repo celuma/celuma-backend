@@ -15,6 +15,8 @@
 
 pytest==9.2.0
 pytest-cov==6.2.1
+# Pin the SQLite coverage reporter used by the isolated unit gate.
+coverage==7.18.0
 ruff==0.12.12
 
 # httpx is required by fastapi.testclient.TestClient, which only the HTTP

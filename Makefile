@@ -18,8 +18,8 @@ install-dev: ## Install runtime + test dependencies (use this to run the suite)
 lint: ## Run critical Python static checks
 	python3 -m ruff check app tests alembic
 
-test-unit: ## Run unit tests with coverage
-	python3 -m pytest --cov=app --cov-branch --cov-report=xml --cov-report=term-missing --cov-report=html
+test-unit: ## Run the isolated unit test allowlist with coverage
+	python3 -I scripts/run_unit_tests.py
 
 build: ## Build Docker image
 	docker build -t celuma-backend .
