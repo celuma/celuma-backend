@@ -69,7 +69,7 @@ rawpy==0.25.1
 # pypdf 6.16.1 -> 6.21.4: first 6.x release that fixes every advisory open
 # against 6.16.1 (all DoS on malformed input). No major-version change.
 playwright==1.49.1
-pypdf==6.21.4
+pypdf==7.2.0
 
 # Test-only dependencies (pytest, pytest-cov, httpx) live in
 # requirements-dev.txt so they never reach the production image.
